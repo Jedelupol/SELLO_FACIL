@@ -66,69 +66,28 @@ class TTSEngine:
         if not text:
             return ""
         
-        # Eliminar emojis (rango Unicode de emojis comunes)
-        emoji_pattern = re.compile(
-            "["
-            "\U0001F600-\U0001F64F"  # Emoticonos
-            "\U0001F300-\U0001F5FF"  # Símbolos y pictogramas
-            "\U0001F680-\U0001F6FF"  # Símbolos de transporte y mapa
-            "\U0001F700-\U0001F77F"  # Símbolos alquímicos
-            "\U0001F780-\U0001F7FF"  # Formas geométricas extendidas
-            "\U0001F800-\U0001F8FF"  # Flechas suplementarias
-            "\U0001F900-\U0001F9FF"  # Símbolos y pictogramas suplementarios
-            "\U0001FA00-\U0001FA6F"  # Símbolos de ajedrez
-            "\U0001FA70-\U0001FAFF"  // Símbolos y pictogramas extendidos-A
-            "\U00002702-\U000027B0"  // Dingbats
-            "\U000024C2-\U0001F251"
-            "]+",
-            flags=re.UNICODE
-        )
-        text = emoji_pattern.sub("", text)
+        # Eliminar emojis y pictogramas Unicode
+        text = re.sub(r'[\U00010000-\U0010ffff]', '', text)
+        text = re.sub(r'[\u2600-\u27BF]', '', text)
         
         # Eliminar formato Markdown
-        # Encabezados (# ## ###)
         text = re.sub(r'^#+\s*', '', text, flags=re.MULTILINE)
-        
-        # Negrita (**texto** o __texto__)
         text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
         text = re.sub(r'__(.+?)__', r'\1', text)
-        
-        # Cursiva (*texto* o _texto_)
         text = re.sub(r'\*(.+?)\*', r'\1', text)
         text = re.sub(r'_(.+?)_', r'\1', text)
-        
-        # Código inline (`código`)
         text = re.sub(r'`(.+?)`', r'\1', text)
-        
-        # Bloques de código (```código```)
         text = re.sub(r'```[\s\S]*?```', '', text)
-        
-        # Enlaces [texto](url)
         text = re.sub(r'\[(.+?)\]\(.+?\)', r'\1', text)
-        
-        # Imágenes ![alt](url)
         text = re.sub(r'!\[(.+?)\]\(.+?\)', r'\1', text)
-        
-        # Viñetas y listas (- * •)
         text = re.sub(r'^[\-\*\•]\s*', '', text, flags=re.MULTILINE)
-        
-        # Números de lista (1. 2. 3.)
         text = re.sub(r'^\d+\.\s*', '', text, flags=re.MULTILINE)
-        
-        # Barras y separadores
         text = re.sub(r'\|', ' ', text)
         text = re.sub(r'---+', '', text)
-        
-        # Múltiples espacios
         text = re.sub(r'\s+', ' ', text)
-        
-        # Espacios al inicio y final
-        text = text.strip()
-        
-        # Reemplazar saltos de línea por puntos para mejor fluidez
         text = re.sub(r'\n', '. ', text)
         
-        return text
+        return text.strip()
     
     def speak(self, text: str) -> None:
         """
@@ -166,42 +125,26 @@ class TTSEngine:
     
     def _speak_text(self, text: str) -> None:
         """Reproduce un texto específico."""
+        self.is_speaking = True
+        if self.on_speaking_started:
+            self.on_speaking_started()
+
         if not self.engine:
             # Modo simulado
-            self.is_speaking = True
-            if self.on_speaking_started:
-                self.on_speaking_started()
-            
-            # Simular duración basada en longitud del texto
             import time
-            duration = len(text.split()) * 0.3  # ~0.3 segundos por palabra
+            duration = len(text.split()) * 0.3
             time.sleep(duration)
-            
-            if not self.stop_event.is_set():
-                self.is_speaking = False
-                if self.on_speaking_finished:
-                    self.on_speaking_finished()
-            return
-        
-        try:
-            self.is_speaking = True
-            if self.on_speaking_started:
-                self.on_speaking_started()
-            
-            # Configurar callback para cuando termine de hablar
-            def on_end(name, completed):
-                if not self.stop_event.is_set():
-                    self.is_speaking = False
-                    if self.on_speaking_finished:
-                        self.on_speaking_finished()
-            
-            self.engine.connect('end-of-utterance', on_end)
-            self.engine.say(text)
-            self.engine.runAndWait()
-            
-        except Exception as e:
-            print(f"Error reproduciendo voz: {e}")
+        else:
+            try:
+                self.engine.say(text)
+                self.engine.runAndWait()
+            except Exception as e:
+                print(f"Error reproduciendo voz: {e}")
+
+        if not self.stop_event.is_set():
             self.is_speaking = False
+            if self.on_speaking_finished:
+                self.on_speaking_finished()
     
     def stop_audio(self) -> None:
         """
